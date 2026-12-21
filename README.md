@@ -22,6 +22,8 @@ resets every day at 04:00 (Bangkok), so feel free to click around and edit thing
 - **Fair split.** Each dish is shared only by the people who ate it, and dishes nobody picked are split by everyone.
 - **Bill rules.** 10% service charge, then 7% VAT. Discounts can be % or baht, for the whole bill or chosen dishes, and per-dish discounts are supported too. Totals can be rounded up to whole baht.
 - **Payments.** PromptPay QR codes (EMVCo payload with CRC-16) carry each person's exact amount. Bank account details can be copied, and people can mark themselves as paid.
+- **Pick, wait, pay.** Everyone ticks what they ate and presses "เลือกเสร็จแล้ว". The bill locks by itself once everyone is done and every dish has someone ticked, so nobody pays an amount that later changes. The last person to finish gets a popup to share everyone's amounts to the group chat (Web Share, or copy on desktop). The host (whoever created the party) can press done for a friend who never opened the link, remove someone who didn't come, and unlock the bill to fix a mistake; anyone who already paid then sees how their amount changed.
+- **Step banner, no tutorial popups.** A "1 ติ๊กจาน › 2 รอเพื่อน › 3 จ่าย" bar follows the party's state, and "?" opens a short how-to. Phones show one step per page with the main button fixed at the bottom; wider screens show one long page with the step bar beside it. Opening a link lands on the step that fits.
 - **Receipt scan.** Gemini reads the receipt photo and you review the result before it is added. Gemini models are tried in a fallback chain, and scans have a daily cap.
 
 ## Architecture
@@ -38,6 +40,13 @@ flowchart LR
 - **Backend:** four small Vercel functions. All input is validated in `api/_validate.js`, and every party update runs in one transaction with a revision number. Clients poll with `?rev=` and get a tiny "same" response when nothing has changed.
 - **Two deployments, one codebase.** The real site is used by friends. The demo site sets `DEMO_MODE=1`, has its own database, and is seeded with fake parties that are reset daily by cron.
 - **`server.js`** runs the same handlers on plain Node, for Docker, local development and the e2e tests. Vercel does not use it.
+
+### Host controls
+
+There are no accounts, so "host" is a label, not a permission: the app shows the remove, unlock and
+"done for a friend" buttons only to the browser that created the party, but the API would accept them
+from anyone with the link. That is fine for friends splitting a meal, and the same trust model the
+app already had for editing.
 
 ### Privacy model
 

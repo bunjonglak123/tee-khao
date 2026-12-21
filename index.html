@@ -53,11 +53,11 @@
       </ol>
     </div>
 
-    <div id="detail" hidden style="display:grid;gap:22px">
+    <div id="detail" hidden data-page="1">
       <div class="head">
         <button class="back" type="button" id="backBtn">← ตี้ทั้งหมด</button>
         <div class="meta"><span class="chip" id="statusChip"></span></div>
-        <h1 id="pTitle"></h1>
+        <div class="title-row"><h1 id="pTitle"></h1><button class="help-btn" type="button" id="helpBtn" aria-label="วิธีใช้ตี้ข้าว" title="วิธีใช้">?</button></div>
         <div class="meta" id="pMeta"></div>
         <p class="note" id="pNote" hidden></p>
         <details class="edit needs-write">
@@ -74,26 +74,22 @@
         </details>
       </div>
 
-      <section class="block">
-        <div class="block-head"><h2>ใครไปบ้าง</h2><span class="sub num" id="countLbl"></span></div>
-        <ul class="members" id="memberList"></ul>
-        <p class="me-line" id="meLine" hidden></p>
-        <div class="card who" id="whoBox" hidden>
-          <b>คุณคือใคร?</b>
-          <div class="sub" id="whoHint">แตะชื่อตัวเอง เว็บจะจำไว้ในเครื่องนี้ ถ้ายังไม่มีชื่อ พิมพ์ชื่อแล้วกดเข้าร่วม</div>
-          <div class="shares" id="whoPicks"></div>
-          <form class="inline-form" id="joinForm">
-            <input id="joinName" maxlength="30" placeholder="ชื่อเล่นของคุณ" aria-label="ชื่อเล่นของคุณ" required>
-            <button class="btn primary" type="submit" id="joinBtn">เข้าร่วมตี้</button>
-          </form>
-        </div>
-        <form class="inline-form needs-write" id="addMemberForm">
-          <input id="addName" maxlength="30" placeholder="เพิ่มชื่อเพื่อนที่ไม่ได้เปิดลิงก์" aria-label="ชื่อเพื่อน" required>
-          <button class="btn" type="submit" id="addBtn">เพิ่มเพื่อน</button>
-        </form>
-      </section>
+      <nav class="steps" id="steps" aria-label="ขั้นตอนของตี้" hidden>
+        <ol>
+          <li><button type="button" data-go="1"><b class="num">1</b><span>ติ๊กจาน</span></button></li>
+          <li><button type="button" data-go="2"><b class="num">2</b><span>รอเพื่อน</span></button></li>
+          <li><button type="button" data-go="3"><b class="num">3</b><span>จ่าย</span></button></li>
+        </ol>
+        <p class="step-hint" id="stepHint" role="status"></p>
+        <button class="btn primary side-act" type="button" id="sideAct" hidden></button>
+        <button class="linkbtn overview-link" type="button" id="overviewBtn" hidden>ภาพรวมตี้สำหรับหัวตี้</button>
+      </nav>
 
-      <section class="block">
+      <div class="whoarea">
+        <p class="wait-line" id="waitLine" hidden></p>
+      </div>
+
+      <section class="block" id="secItems" data-step="1">
         <div class="block-head"><h2>สั่งอะไรไปบ้าง</h2><span class="sub">แตะชื่อเพื่อเลือกว่าใครหารจานนั้น ไม่เลือกเลย = หารทุกคน</span></div>
         <ul class="items" id="itemList"></ul>
         <div class="card scan needs-write" id="scanBox" hidden>
@@ -114,10 +110,31 @@
           <div class="shares" id="newShares"></div>
           <div class="actions"><button class="btn primary" type="submit">เพิ่มเมนู</button></div>
         </form>
+        <div class="done-row" id="doneRow" hidden></div>
       </section>
 
-      <section class="block">
+      <section class="block" id="secMembers" data-step="2">
+        <div class="block-head"><h2>ใครไปบ้าง</h2><span class="sub num" id="countLbl"></span></div>
+        <ul class="members" id="memberList"></ul>
+        <p class="me-line" id="meLine" hidden></p>
+        <div class="card who" id="whoBox" hidden>
+          <b>คุณคือใคร?</b>
+          <div class="sub" id="whoHint">แตะชื่อตัวเอง เว็บจะจำไว้ในเครื่องนี้ ถ้ายังไม่มีชื่อ พิมพ์ชื่อแล้วกดเข้าร่วม</div>
+          <div class="shares" id="whoPicks"></div>
+          <form class="inline-form" id="joinForm">
+            <input id="joinName" maxlength="30" placeholder="ชื่อเล่นของคุณ" aria-label="ชื่อเล่นของคุณ" required>
+            <button class="btn primary" type="submit" id="joinBtn">เข้าร่วมตี้</button>
+          </form>
+        </div>
+        <form class="inline-form needs-write" id="addMemberForm">
+          <input id="addName" maxlength="30" placeholder="เพิ่มชื่อเพื่อนที่ไม่ได้เปิดลิงก์" aria-label="ชื่อเพื่อน" required>
+          <button class="btn" type="submit" id="addBtn">เพิ่มเพื่อน</button>
+        </form>
+      </section>
+
+      <section class="block" id="secBill" data-step="3">
         <div class="block-head"><h2>หารบิล</h2></div>
+        <div class="lock-bar" id="lockBar" hidden></div>
         <div class="bill">
           <div class="card fields">
             <div class="toggles">
@@ -152,10 +169,48 @@
         </div>
       </section>
 
+      <section class="block overview" id="overview" hidden>
+        <div class="block-head"><h2>ภาพรวมตี้</h2><button class="linkbtn" type="button" id="overviewBack">← กลับไปหน้าตี้</button></div>
+        <p class="sub" id="ovSummary"></p>
+        <div class="ov-table-wrap"><table class="ov-table">
+          <thead><tr><th scope="col">ชื่อ</th><th scope="col">เลือกจาน</th><th scope="col" class="r">ยอด</th><th scope="col">จ่าย</th><th scope="col"><span class="sr">จัดการ</span></th></tr></thead>
+          <tbody id="ovRows"></tbody>
+        </table></div>
+        <div class="actions" id="ovActions"></div>
+      </section>
+
       <div class="danger-zone needs-write" id="dangerZone"></div>
     </div>
   </main>
 </div>
+<div class="bottom-bar" id="bottomBar" hidden><button class="btn primary" type="button" id="mainAct"></button></div>
+
+<dialog class="sheet" id="helpDlg" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">ใช้ตี้ข้าวยังไง</h2>
+  <ol class="howto">
+    <li><b>ติ๊กจาน</b> แตะชื่อตัวเองใต้จานที่คุณกิน จานที่กินกันทั้งโต๊ะกด “ทุกคน” ได้เลย เสร็จแล้วกด <b>เลือกเสร็จแล้ว</b></li>
+    <li><b>รอเพื่อน</b> เห็นได้ว่าใครยังเลือกไม่เสร็จ บิลจะล็อกเองเมื่อทุกคนกดเสร็จ และทุกจานมีคนติ๊ก</li>
+    <li><b>จ่าย</b> พอบิลล็อก ยอดของแต่ละคนจะไม่เปลี่ยนแล้ว โอนให้คนจ่ายร้าน แล้วกลับมากด <b>จ่ายแล้ว</b></li>
+  </ol>
+  <ul class="howto-notes">
+    <li>ไม่ต้องสมัครสมาชิก เว็บจำชื่อคุณไว้ในเครื่องนี้</li>
+    <li>คนสุดท้ายที่กดเลือกเสร็จ จะมีปุ่มส่งยอดให้เพื่อนในกลุ่มแชท</li>
+    <li>หัวตี้เอาคนที่ไม่ได้มาออกได้ และปลดล็อกบิลได้ถ้ามีคนติ๊กผิด</li>
+    <li>ใครมีลิงก์ตี้ก็เปิดดูได้ ส่งลิงก์เฉพาะในกลุ่มเพื่อนที่ไปกินด้วยกัน</li>
+  </ul>
+  <form method="dialog" class="actions"><button class="btn primary" value="ok">เข้าใจแล้ว</button></form>
+</dialog>
+
+<dialog class="sheet" id="lastDlg" aria-labelledby="lastTitle">
+  <h2 id="lastTitle">ยินดีด้วย คุณเป็นคนสุดท้ายที่เลือกเสร็จ!</h2>
+  <p>บิลล็อกแล้ว ช่วยส่งยอดให้เพื่อนในกลุ่มหน่อยนะ</p>
+  <pre class="share-preview" id="lastPreview"></pre>
+  <div class="actions">
+    <button class="btn" type="button" id="lastClose">ไว้ทีหลัง</button>
+    <button class="btn primary" type="button" id="lastShare">ส่งให้เพื่อน</button>
+  </div>
+</dialog>
+
 <div id="toast" hidden></div>
 
 <script src="/vendor/qrcode.js"></script>

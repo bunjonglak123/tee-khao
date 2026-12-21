@@ -353,3 +353,96 @@ section.block{display:grid;gap:12px;padding:18px;border-radius:26px;background:l
 /* rename field injected by app.js */
 .member.editing .rename input{background:var(--field);border-color:var(--field-line);border-radius:10px;padding:5px 10px}
 .member.editing{background:var(--glass-hi);border-radius:18px}
+
+/* ---------- steps: 1 tick dishes > 2 wait for friends > 3 pay ----------
+   One set of sections. Phones show one step at a time with the main button fixed at the bottom;
+   wider screens show everything on one page with the step bar beside it (or above it). */
+#detail{display:grid;gap:22px;align-content:start}
+.title-row{display:flex;align-items:flex-start;gap:10px}
+.title-row h1{flex:1;min-width:0}
+.help-btn{flex:none;width:34px;height:34px;margin-top:6px;border-radius:50%;cursor:pointer;font-weight:600;font-size:1rem;color:var(--accent);background:var(--glass);border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 var(--glass-hi)}
+.help-btn:hover{background:var(--glass-hi)}
+.steps{display:grid;gap:8px;padding:12px 14px;border-radius:22px;background:linear-gradient(160deg,var(--glass-hi),transparent 55%),var(--glass);border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 var(--glass-hi),var(--shadow);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%)}
+.steps ol{list-style:none;margin:0;padding:0;display:flex;gap:4px;align-items:center}
+.steps li{flex:1;display:flex;align-items:center;gap:4px;min-width:0}
+.steps li + li::before{content:"›";color:var(--muted);flex:none}
+.steps li button{flex:1;display:flex;align-items:center;gap:6px;min-width:0;padding:6px 8px;border-radius:999px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:500;text-align:left}
+.steps li button b{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:.8rem;background:var(--field);border:1px solid var(--field-line)}
+.steps li button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps li button.done b{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.steps li button[aria-current="step"]{color:var(--ink);background:var(--glass-hi)}
+.steps li button[aria-current="step"] b{color:#fff;border-color:transparent;background:linear-gradient(180deg,rgba(72,200,135,.95),rgba(24,128,78,.95))}
+.step-hint{margin:0;font-size:.9rem;color:var(--ink)}
+.step-hint .muted{color:var(--muted)}
+.overview-link{justify-self:start;font-size:.86rem}
+.whoarea{display:grid;gap:8px}
+.whoarea:empty{display:none}
+
+.member .tag.wait{color:var(--muted);background:var(--field)}
+.member .tag.ok{color:var(--accent);background:var(--accent-soft)}
+.member .tag.host{color:var(--pea);background:rgba(76,89,212,.12)}
+.wait-line{margin:0;font-size:.9rem;color:var(--muted)}
+.wait-line b{color:var(--ink)}
+.done-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:18px;background:var(--accent-soft);border:1px solid var(--glass-line)}
+.done-row p{margin:0;font-size:.9rem}
+.unticked{color:var(--chili);font-weight:500}
+.lock-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:16px;font-size:.9rem;background:var(--field);border:1px solid var(--field-line)}
+.lock-bar.locked{background:var(--accent-soft);border-color:transparent}
+.lock-bar p{margin:0}
+.paid-diff{display:block;color:var(--chili);font-size:.76rem}
+.empty-help{display:grid;gap:8px;justify-items:start;padding:12px 14px;border-radius:16px;background:var(--field);border:1px dashed var(--field-line);font-size:.9rem;color:var(--muted)}
+.empty-help p{margin:0}
+
+.ov-table-wrap{overflow-x:auto}
+.ov-table{width:100%;border-collapse:collapse;font-size:.9rem}
+.ov-table th,.ov-table td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.ov-table th{font-size:.78rem;color:var(--muted);font-weight:500}
+.ov-table .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ov-table .ok{color:var(--accent);font-weight:600}
+.ov-table .no{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+.bottom-bar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:8px;padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:linear-gradient(180deg,transparent,var(--glass) 30%);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border-top:1px solid var(--glass-line)}
+.bottom-bar .btn{flex:1;padding:12px 18px;font-size:1rem}
+.btn.quiet{color:var(--ink);background:linear-gradient(180deg,var(--glass-hi),rgba(255,255,255,.08));text-shadow:none;border-color:var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 0 0 1px var(--glass-edge)}
+
+dialog.sheet{max-width:min(520px,calc(100% - 32px));width:100%;border:1px solid var(--glass-line);border-radius:24px;padding:22px;color:var(--ink);background:var(--bg);box-shadow:0 30px 60px -20px rgba(0,0,0,.5)}
+dialog.sheet::backdrop{background:rgba(10,20,15,.45);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+dialog.sheet h2{font-size:1.3rem;margin-bottom:8px}
+dialog.sheet p{margin:0 0 12px}
+.howto{margin:0 0 12px;padding-left:22px;display:grid;gap:8px}
+.howto li::marker{color:var(--accent);font-weight:600}
+.howto-notes{margin:0 0 16px;padding-left:20px;display:grid;gap:4px;color:var(--muted);font-size:.88rem}
+.share-preview{white-space:pre-wrap;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--paper);color:var(--paper-ink);font:.85rem/1.55 var(--f-slip);max-height:40vh;overflow:auto}
+
+/* phones: one step per page */
+@media (max-width:860px){
+  body.flow.has-party{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  body.flow #detail[data-page="1"] [data-step]:not([data-step="1"]),
+  body.flow #detail[data-page="2"] [data-step]:not([data-step="2"]),
+  body.flow #detail[data-page="3"] [data-step]:not([data-step="3"]){display:none}
+  body.flow #detail.on-overview [data-step]{display:none}
+  .steps{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:10;padding:8px 10px}
+  .steps li button{padding:6px 4px;font-size:.88rem}
+  .steps .side-act{display:none}
+  body.flow.has-party #toast{bottom:calc(env(safe-area-inset-bottom,0px) + 90px)}
+  .bill{grid-template-columns:minmax(0,1fr)}
+}
+@media (min-width:861px){
+  .bottom-bar{display:none !important}
+  .steps{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:10}
+  [data-step]{scroll-margin-top:150px}
+  #detail.on-overview [data-step]{display:none}
+}
+/* wide screens: the step bar sits beside the page */
+@media (min-width:1180px){
+  .layout{max-width:1320px}
+  #detail.flow{grid-template-columns:minmax(0,1fr) 220px;column-gap:22px;row-gap:0}
+  #detail.flow > *{grid-column:1;margin-bottom:22px}
+  #detail.flow > .steps{grid-column:2;grid-row:1 / span 30;align-self:start}
+  .steps ol{flex-direction:column;align-items:stretch}
+  .steps li{flex:none}
+  .steps li + li::before{content:none}
+  [data-step]{scroll-margin-top:16px}
+}
+.ov-acts{white-space:nowrap}

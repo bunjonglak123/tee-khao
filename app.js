@@ -1,5 +1,6 @@
 import { computeBill, discountsOf, itemDiscOff, ppPayload } from "./lib/bill.js";
 import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
+import { flowState, hostIdOf, shareText, stepFor, usesFlow } from "./lib/flow.js";
 
 (() => {
   const $ = (s) => document.querySelector(s);
@@ -30,6 +31,9 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
   // ---------- state ----------
   let parties = [], loaded = false;
   let pid = null, cur = null; // cur = {rev, party, members, items}
+  // Steps: phones show one page per step; wider screens show every step on one page.
+  let page = 1, landed = null, overview = false, noTickWarned = false;
+  const phone = matchMedia("(max-width:860px)");
   const newShares = new Set();
   const confirming = { key: null };
   const members = () => (cur ? cur.members : []);
@@ -56,7 +60,9 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     if (cur && cur.party.id === st.party.id && cur.rev !== st.rev) bump();
     st.members.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
     st.items.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const prev = cur && cur.party.id === st.party.id ? cur : null;
     cur = st;
+    onFlowChange(prev, st);
     const i = parties.findIndex((p) => p.id === st.party.id);
     const row = { id: st.party.id, title: st.party.title, place: st.party.place, when: st.party.when };
     if (i >= 0) parties[i] = row; else parties.unshift(row);
@@ -69,7 +75,7 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     if (!pid) return;
     pending++; bump();
     try {
-      const st = await api("/api/party", { id: pid, op: name, ...payload });
+      const st = await api("/api/party", { id: pid, op: name, by: myMemberId() || undefined, ...payload });
       if (pending === 1) setState(st);
     } catch (e) {
       toast(e.message);
@@ -206,8 +212,11 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     const p = cur && cur.party.id === pid ? party() : null;
     $("#welcome").hidden = !!p;
     $("#detail").hidden = !p;
-    if (!p) return;
+    document.body.classList.toggle("flow", !!p && usesFlow(p));
+    if (!p) { $("#bottomBar").hidden = true; return; }
     const ms = members(), its = items();
+    const flow = usesFlow(p), locked = flow && !!p.locked, host = hostIdOf(p, ms);
+    $("#detail").classList.toggle("flow", flow);
 
     const max = Number(p.max) || 0, full = max && ms.length >= max, past = isPast(p.when);
     const chip = $("#statusChip");
@@ -249,11 +258,14 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
       const li = h("li", { class: "member" + (m.id === mine ? " me" : "") },
         h("button", { class: "mname", type: "button", title: "แตะเพื่อแก้ชื่อ", text: m.name || "ไม่มีชื่อ", onclick: () => { confirming.key = "rn-" + m.id; renderDetail(); const el = $("#rn-" + m.id); if (el) { el.focus(); el.select(); } } }),
         m.id === mine ? h("span", { class: "tag", text: "คุณ" }) : null,
-        m.id === p.payerId ? h("span", { class: "tag", text: "คนจ่าย" }) : null);
+        flow && m.id === host ? h("span", { class: "tag host", text: "หัวตี้" }) : null,
+        m.id === p.payerId ? h("span", { class: "tag", text: "คนจ่าย" }) : null,
+        flow ? h("span", { class: "tag " + (m.done ? "ok" : "wait"), text: m.done ? "เลือกเสร็จแล้ว" : "กำลังเลือก" }) : null);
       if (confirming.key === key) li.append(h("span", { class: "confirm" },
         h("button", { class: "btn small danger", type: "button", text: "เอาออก", onclick: () => { confirming.key = null; op("removeMember", { mid: m.id }); } }),
         h("button", { class: "btn small", type: "button", text: "ไม่", onclick: () => { confirming.key = null; renderDetail(); } })));
-      else li.append(h("button", { class: "x", type: "button", "aria-label": "เอา " + m.name + " ออก", text: "×", onclick: () => { confirming.key = key; renderDetail(); } }));
+      // In the new flow only the host removes people (e.g. someone who didn't come), and not while locked.
+      else if (!flow || (!locked && mine === host && m.id !== host)) li.append(h("button", { class: "x", type: "button", "aria-label": "เอา " + m.name + " ออก", text: "×", onclick: () => { confirming.key = key; renderDetail(); } }));
       ml.append(li);
     }
     }
@@ -269,6 +281,8 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
         onclick: () => { store.set("tk-me-" + pid, m.id); store.set("tk-nick", m.name); toast("จำแล้วว่าคุณคือ " + m.name); renderDetail(); } })));
     }
     $("#joinBtn").disabled = !!full; $("#addBtn").disabled = !!full;
+    $("#joinForm").hidden = locked; $("#addMemberForm").hidden = locked;
+    $("#itemForm").hidden = locked; $("#scanBox").hidden = locked;
     $("#joinBtn").textContent = full ? "ตี้เต็มแล้ว" : "เข้าร่วมตี้";
     if (!$("#joinName").value && document.activeElement !== $("#joinName")) $("#joinName").value = store.get("tk-nick") || "";
 
@@ -278,13 +292,13 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     const editingItem = il.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
     if (!editingItem) {
     il.replaceChildren();
-    if (!its.length) il.append(h("li", { class: "items-empty", text: "ยังไม่ได้จดเมนู สแกนใบเสร็จหรือเพิ่มจานแรกด้านล่าง" }));
+    if (!its.length) il.append(h("li", { class: "items-empty", text: "ยังไม่ได้จดเมนู คนที่ถือใบเสร็จกด “ถ่าย / เลือกรูป” ให้ระบบอ่านให้ หรือพิมพ์จานแรกด้านล่าง" }));
     for (const it of its) {
       if (confirming.key === "ie-" + it.id) { il.append(itemEditRow(it)); continue; }
       const sh = new Set((it.shares || []).filter((i) => ms.some((m) => m.id === i)));
       const qty = Number(it.qty) || 1, amt = (Number(it.price) || 0) * qty, off = itemDiscOff(it, amt);
       const key = "i-" + it.id;
-      const del = confirming.key === key
+      const del = locked ? h("span") : confirming.key === key
         ? h("span", { class: "confirm" },
             h("button", { class: "btn small danger", type: "button", text: "ลบ", onclick: () => { confirming.key = null; op("removeItem", { iid: it.id }); } }),
             h("button", { class: "btn small", type: "button", text: "ไม่", onclick: () => { confirming.key = null; renderDetail(); } }))
@@ -295,15 +309,17 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
           qty > 1 ? h("div", { class: "qty num", text: qty + " × " + baht(Number(it.price) || 0) }) : null),
         h("div", { class: "amt num" }, off > 0 ? h("s", { text: baht(amt) }) : null, baht(amt - off)),
         del,
-        h("div", { class: "item-acts" },
+        locked ? null : h("div", { class: "item-acts" },
           h("button", { class: "linkbtn", type: "button", text: "✎ แก้เมนู/ราคา", onclick: () => openItemEdit(it, "ien-") }),
           h("button", { class: "linkbtn", type: "button", text: off > 0 ? "แก้ส่วนลด" : "ลดราคา", onclick: () => openItemEdit(it, "ied-") })),
         h("div", { class: "shares" },
-          h("span", { class: "lbl", text: sh.size ? "หาร " + sh.size + " คน:" : "หารทุกคน · แตะชื่อคนที่กิน:" }),
+          h("span", { class: "lbl" + (flow && !sh.size ? " unticked" : ""), text: sh.size ? "หาร " + sh.size + " คน:" : flow ? "ยังไม่มีใครติ๊ก · แตะชื่อคนที่กิน:" : "หารทุกคน · แตะชื่อคนที่กิน:" }),
           ms.map((m) => h("button", {
-            class: "pick" + (m.id === mine ? " mine" : ""), type: "button", "aria-pressed": sh.has(m.id) ? "true" : "false", text: m.name,
+            class: "pick" + (m.id === mine ? " mine" : ""), type: "button", "aria-pressed": sh.has(m.id) ? "true" : "false", text: m.name, disabled: locked,
             onclick: () => { toggleLocal(it, m.id); renderDetail(); op("toggleShare", { iid: it.id, mid: m.id }); },
-          })))));
+          })),
+          flow && !locked && ms.length > 1 && sh.size < ms.length ? h("button", { class: "pick", type: "button", text: "ทุกคน", title: "จานนี้กินกันทั้งโต๊ะ",
+            onclick: () => { it.shares = ms.map((m) => m.id); renderDetail(); op("shareAll", { iid: it.id }); } }) : null)));
     }
     }
     [...newShares].forEach((i) => { if (!ms.some((m) => m.id === i)) newShares.delete(i); });
@@ -324,6 +340,9 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     }
 
     renderSlip(p);
+    for (const id of ["bSvc", "bVat", "bRound", "addDisc"]) $("#" + id).disabled = locked;
+    $("#discList").querySelectorAll("input,select,button").forEach((el) => (el.disabled = locked));
+    renderFlow(p, ms, its, { flow, locked, host, mine });
 
     const dz = $("#dangerZone");
     dz.replaceChildren(confirming.key === "party"
@@ -331,6 +350,240 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
           h("button", { class: "btn small danger", type: "button", text: "ลบเลย", onclick: deleteParty }),
           h("button", { class: "btn small", type: "button", text: "ไม่ลบ", onclick: () => { confirming.key = null; renderDetail(); } }))
       : h("button", { class: "btn small danger", type: "button", text: "ลบตี้นี้", onclick: () => { confirming.key = "party"; renderDetail(); } }));
+  }
+
+  // ---------- steps: 1 tick dishes > 2 wait for friends > 3 pay ----------
+  const partyLink = () => location.origin + location.pathname + "#p-" + pid;
+  const names = (list) => list.map((m) => m.name).join(", ");
+  const payerOf = (p, ms) => ms.find((m) => m.id === p.payerId) || null;
+
+  // Runs when fresh party data arrives: lands on the right step and greets the last person.
+  function onFlowChange(prev, st) {
+    const p = st.party;
+    if (!usesFlow(p)) return;
+    const me = myMemberIdIn(st);
+    if (landed !== p.id) {
+      landed = p.id;
+      page = stepFor(p, st.members, st.items, me);
+      if (!phone.matches && page > 1 && !overview) requestAnimationFrame(() => scrollToStep(page, "auto"));
+      return;
+    }
+    if (prev && !prev.party.locked && p.locked) {
+      page = 3;
+      const key = "tk-lockpop-" + p.id;
+      if (me && p.lockedBy === me && store.get(key) !== String(p.lockedAt)) {
+        store.set(key, String(p.lockedAt));
+        requestAnimationFrame(openLastDialog);
+      }
+    } else if (prev && prev.party.locked && !p.locked) {
+      page = stepFor(p, st.members, st.items, me);
+      toast("หัวตี้ปลดล็อกบิลให้แก้ แก้เสร็จแล้วกดเลือกเสร็จอีกครั้ง");
+    }
+  }
+  function myMemberIdIn(st) { const local = store.get("tk-me-" + st.party.id); return st.members.some((m) => m.id === local) ? local : null; }
+
+  function scrollToStep(n, behavior = "smooth") {
+    const el = document.querySelector(`#detail [data-step="${n}"]`);
+    if (el) el.scrollIntoView({ behavior, block: "start" });
+  }
+  function goStep(n) {
+    if (overview) { location.hash = "p-" + pid; }
+    page = n;
+    renderDetail();
+    if (phone.matches) window.scrollTo(0, 0); else scrollToStep(n);
+  }
+
+  // The one thing to do next, for the button fixed at the bottom (phones) or in the step bar.
+  function mainAction(p, ms, its, { locked, mine }) {
+    const me = ms.find((m) => m.id === mine);
+    const onPage = phone.matches ? page : stepFor(p, ms, its, mine);
+    if (!me) return { label: "เลือกชื่อตัวเองก่อน", run: () => { const el = $("#whoBox"); el.scrollIntoView({ behavior: "smooth", block: "center" }); const i = $("#joinName"); if (i && !locked) i.focus(); } };
+    if (!locked) {
+      if (p.reopened && me.done) return { label: "แก้เสร็จแล้ว ล็อกบิล", run: () => setDone(true) };
+      if (!me.done) return { label: "เลือกเสร็จแล้ว", run: () => setDone(true) };
+      if (onPage !== 2) return { label: "ดูว่ารอใครอยู่", quiet: true, run: () => goStep(2) };
+      return { label: "ส่งลิงก์ตามเพื่อน", run: (btn) => shareOut("มาติ๊กจานที่กินในตี้ " + (p.title || "ตี้ข้าว") + " หน่อย\n" + partyLink(), btn) };
+    }
+    const payer = payerOf(p, ms);
+    if (onPage !== 3) return { label: "ไปหน้าจ่าย", run: () => goStep(3) };
+    if (mine === p.payerId) return { label: "ส่งยอดให้เพื่อน", run: (btn) => shareBill(btn) };
+    if (!payer) return { label: "รอหัวตี้ใส่ชื่อคนจ่ายร้าน", disabled: true };
+    const row = computeBill(p, ms, its).rows.find((r) => r.m.id === mine);
+    if (!me.paid) return { label: "จ่ายแล้ว", run: () => setPaid(me, true) };
+    const diff = row && me.paidDue != null ? row.due - me.paidDue : 0;
+    if (diff > 0.005) return { label: "โอนเพิ่ม " + baht(diff) + " แล้วกดยืนยัน", run: () => setPaid(me, true) };
+    if (diff < -0.005) return { label: "รอรับคืน " + baht(-diff), disabled: true, quiet: true };
+    return { label: "คุณจ่ายแล้ว ✓", disabled: true, quiet: true };
+  }
+  function setDone(done) {
+    const mine = myMemberId(); if (!mine) return;
+    const me = members().find((m) => m.id === mine);
+    if (done && !items().some((it) => (it.shares || []).includes(mine)) && !noTickWarned) {
+      noTickWarned = true;
+      toast("คุณยังไม่ได้ติ๊กจานไหนเลย ถ้าไม่ได้กินอะไรจริงๆ กดอีกครั้ง");
+      return;
+    }
+    if (me) me.done = done;
+    renderDetail();
+    op("setDone", { mid: mine, done });
+  }
+  function setPaid(m, paid) { m.paid = paid; renderDetail(); op("setPaid", { mid: m.id, paid }); }
+  function applyAction(btn, a) {
+    btn.hidden = !a;
+    if (!a) return;
+    btn.textContent = a.label; btn.disabled = !!a.disabled;
+    btn.classList.toggle("quiet", !!a.quiet);
+    btn.onclick = a.run ? () => a.run(btn) : null;
+  }
+
+  function stepHint(p, ms, its, { locked, mine, host }) {
+    const fs = flowState(p, ms, its), me = ms.find((m) => m.id === mine);
+    const left = fs.unticked.length ? h("span", { class: "unticked", text: ` · เหลือ ${fs.unticked.length} จานยังไม่มีใครติ๊ก` }) : null;
+    if (!me) return [locked ? "บิลล็อกแล้ว แตะชื่อตัวเองเพื่อดูยอดที่ต้องโอน" : "เลือกชื่อตัวเองก่อน แล้วติ๊กจานที่คุณกิน"];
+    if (!locked) {
+      if (p.reopened) return [mine === host ? "คุณปลดล็อกบิลอยู่ แก้ให้เรียบร้อย แล้วกด “แก้เสร็จแล้ว ล็อกบิล”" : "หัวตี้ปลดล็อกบิลให้แก้ ถ้าของคุณถูกแล้วไม่ต้องทำอะไร", left];
+      if (!me.done) return [its.length ? "แตะชื่อตัวเองใต้จานที่คุณกิน แล้วกด “เลือกเสร็จแล้ว”" : "ยังไม่มีเมนู รอคนที่ถือใบเสร็จจดเมนูก่อน", left];
+      return [fs.waiting.length ? h("span", null, "รอ ", h("b", { text: fs.waiting.length + " คน" }), ": " + names(fs.waiting)) : "ทุกคนเลือกเสร็จแล้ว", left];
+    }
+    const payer = payerOf(p, ms);
+    if (!payer) return ["บิลล็อกแล้ว " + (mine === host ? "เลือกคนที่จ่ายร้านไปก่อนในหน้าจ่าย" : "รอหัวตี้ใส่ชื่อคนจ่ายร้าน")];
+    if (mine === payer.id) {
+      const others = ms.filter((m) => m.id !== payer.id), paid = others.filter((m) => m.paid).length;
+      return [`บิลล็อกแล้ว ส่งยอดให้เพื่อน แล้วรอเพื่อนโอน · จ่ายแล้ว ${paid}/${others.length} คน`];
+    }
+    const row = computeBill(p, ms, its).rows.find((r) => r.m.id === mine);
+    if (me.paid) return ["คุณจ่ายแล้ว ขอบคุณที่กลับมากดนะ"];
+    return [h("span", null, "โอน ", h("b", { class: "num", text: baht(row ? row.due : 0) }), " ให้ " + payer.name + " แล้วกลับมากด “จ่ายแล้ว”")];
+  }
+
+  function renderFlow(p, ms, its, ctx) {
+    const { flow, locked, host, mine } = ctx;
+    const detail = $("#detail");
+    detail.classList.toggle("on-overview", flow && overview);
+    $("#overview").hidden = !(flow && overview);
+    $("#steps").hidden = !flow;
+    $("#doneRow").hidden = true; $("#waitLine").hidden = true; $("#lockBar").hidden = !flow;
+    if (!flow) { $("#bottomBar").hidden = true; return; }
+    const fs = flowState(p, ms, its), me = ms.find((m) => m.id === mine);
+    const step = stepFor(p, ms, its, mine);
+    detail.dataset.page = String(page);
+
+    // step bar
+    const current = phone.matches ? page : step;
+    detail.querySelectorAll(".steps [data-go]").forEach((b) => {
+      const n = Number(b.dataset.go);
+      b.setAttribute("aria-current", n === current && !overview ? "step" : "false");
+      b.classList.toggle("done", n < step);
+    });
+    $("#stepHint").replaceChildren(...stepHint(p, ms, its, ctx).filter(Boolean));
+    $("#overviewBtn").hidden = !(mine && mine === host) || overview;
+
+    // step 1: the done button under the dishes
+    const dr = $("#doneRow");
+    if (me && !locked) {
+      dr.hidden = false;
+      const left = fs.unticked.length ? h("span", { class: "unticked", text: ` เหลือ ${fs.unticked.length} จานยังไม่มีใครติ๊ก` }) : null;
+      dr.replaceChildren(me.done
+        ? h("p", null, "คุณเลือกเสร็จแล้ว", left)
+        : h("p", null, "ติ๊กครบแล้วกดปุ่มนี้ บิลจะล็อกเมื่อทุกคนกด", left),
+        me.done
+          ? (p.reopened ? h("button", { class: "btn primary small", type: "button", text: "แก้เสร็จแล้ว ล็อกบิล", onclick: () => setDone(true) })
+            : h("button", { class: "btn small", type: "button", text: "ยังไม่เสร็จ ขอแก้ต่อ", onclick: () => setDone(false) }))
+          : h("button", { class: "btn primary small", type: "button", text: "เลือกเสร็จแล้ว", onclick: () => setDone(true) }));
+    }
+
+    // step 2: who we're waiting for, and help when the party is still just you
+    const wl = $("#waitLine");
+    wl.hidden = false;
+    if (ms.length <= 1) {
+      wl.replaceChildren(h("span", { class: "empty-help" },
+        h("p", { text: "ตอนนี้มีแค่คุณในตี้ ส่งลิงก์ให้เพื่อนเข้ามาติ๊กเอง หรือเพิ่มชื่อเพื่อนที่ไม่ได้เปิดลิงก์ด้านล่าง" }),
+        h("button", { class: "btn small primary", type: "button", text: "ส่งลิงก์ให้เพื่อน", onclick: (e) => shareOut("มาตี้ " + (p.title || "ตี้ข้าว") + " กัน\n" + partyLink(), e.currentTarget) })));
+    } else if (locked) {
+      wl.replaceChildren("ทุกคนเลือกเสร็จแล้ว บิลล็อกแล้ว");
+    } else {
+      wl.replaceChildren(fs.waiting.length
+        ? h("span", null, "รอ ", h("b", { text: names(fs.waiting) }),
+            mine === host ? h("span", null, " · ใครไม่ได้มา กด × ข้างชื่อ ใครไม่ได้เปิดลิงก์ ติ๊กจานแทนแล้วกด “เสร็จแทน” ใน ",
+              h("button", { class: "linkbtn", type: "button", text: "ภาพรวมตี้", onclick: () => { location.hash = "p-" + pid + "/o"; } })) : "")
+        : "ทุกคนเลือกเสร็จแล้ว" + (fs.unticked.length ? ` รออีก ${fs.unticked.length} จานที่ยังไม่มีใครติ๊ก` : ""));
+    }
+
+    // step 3: lock state above the bill
+    const lb = $("#lockBar");
+    lb.classList.toggle("locked", locked);
+    lb.replaceChildren(
+      h("p", { text: locked ? "🔒 บิลล็อกแล้ว ยอดของแต่ละคนไม่เปลี่ยนแล้ว" : "ยอดตอนนี้ยังเปลี่ยนได้ จะล็อกเองเมื่อทุกคนเลือกเสร็จ และทุกจานมีคนติ๊ก" }),
+      locked && mine === host ? h("button", { class: "btn small", type: "button", text: "ปลดล็อกให้แก้", onclick: unlockBill }) : null);
+
+    applyAction($("#mainAct"), mainAction(p, ms, its, ctx));
+    applyAction($("#sideAct"), mainAction(p, ms, its, ctx));
+    $("#bottomBar").hidden = overview;
+    if (overview) renderOverview(p, ms, its, ctx);
+  }
+  function unlockBill() {
+    const p = party(); if (!p) return;
+    Object.assign(p, { locked: false, reopened: true });
+    page = 1; renderDetail();
+    op("unlock", {});
+    toast("ปลดล็อกแล้ว แก้เสร็จกด “แก้เสร็จแล้ว ล็อกบิล”");
+  }
+
+  // Host's overview: one table of who's done, what they owe and who has paid.
+  function renderOverview(p, ms, its, { locked, host, mine }) {
+    const bill = computeBill(p, ms, its), payer = payerOf(p, ms), fs = flowState(p, ms, its);
+    const others = ms.filter((m) => !payer || m.id !== payer.id);
+    const paid = others.filter((m) => m.paid).length;
+    $("#ovSummary").textContent = (locked ? "บิลล็อกแล้ว" : `เลือกเสร็จ ${ms.length - fs.waiting.length}/${ms.length} คน` + (fs.unticked.length ? ` · เหลือ ${fs.unticked.length} จานยังไม่มีใครติ๊ก` : ""))
+      + ` · รวม ${baht(bill.grand)}` + (payer ? ` · จ่ายแล้ว ${paid}/${others.length} คน` : "");
+    $("#ovRows").replaceChildren(...bill.rows.map((r) => {
+      const isPayer = payer && r.m.id === payer.id;
+      const diff = r.m.paid && r.m.paidDue != null ? r.due - r.m.paidDue : 0;
+      const key = "ov-" + r.m.id;
+      return h("tr", null,
+        h("th", { scope: "row" }, r.m.name, r.m.id === host ? h("small", { class: "no", text: " หัวตี้" }) : null),
+        h("td", { class: r.m.done ? "ok" : "no", text: r.m.done ? "เสร็จแล้ว" : "กำลังเลือก" }),
+        h("td", { class: "r num", text: baht(r.due) }),
+        h("td", { class: isPayer ? "no" : r.m.paid ? "ok" : "no" }, isPayer ? "จ่ายร้าน" : r.m.paid ? "จ่ายแล้ว" : "ยัง",
+          Math.abs(diff) > 0.005 ? h("span", { class: "paid-diff", text: diff > 0 ? "ต้องโอนเพิ่ม " + baht(diff) : "ต้องคืน " + baht(-diff) }) : null),
+        h("td", { class: "ov-acts" }, !locked && mine === host && !r.m.done
+          ? h("button", { class: "linkbtn", type: "button", text: "เสร็จแทน", title: "สำหรับเพื่อนที่ไม่ได้เปิดลิงก์ ติ๊กจานแทนก่อนแล้วกดนี้",
+              onclick: () => { r.m.done = true; renderDetail(); op("setDone", { mid: r.m.id, done: true }); } })
+          : null,
+        " ",
+        !locked && mine === host && r.m.id !== host && !r.m.done
+          ? (confirming.key === key
+            ? h("span", { class: "confirm" },
+                h("button", { class: "btn small danger", type: "button", text: "เอาออก", onclick: () => { confirming.key = null; op("removeMember", { mid: r.m.id }); } }),
+                h("button", { class: "btn small", type: "button", text: "ไม่", onclick: () => { confirming.key = null; renderDetail(); } }))
+            : h("button", { class: "linkbtn", type: "button", text: "ไม่ได้มา", onclick: () => { confirming.key = key; renderDetail(); } }))
+          : null));
+    }));
+    $("#ovActions").replaceChildren(
+      locked && mine === host ? h("button", { class: "btn", type: "button", text: "ปลดล็อกให้แก้", onclick: unlockBill }) : null,
+      !locked && p.reopened && mine === host ? h("button", { class: "btn primary", type: "button", text: "แก้เสร็จแล้ว ล็อกบิล", onclick: () => setDone(true) }) : null,
+      locked ? h("button", { class: "btn primary", type: "button", text: "ส่งยอดให้เพื่อน", onclick: (e) => shareBill(e.currentTarget) }) : null);
+  }
+
+  // ---------- sending to the group chat ----------
+  function billText() {
+    const p = party(), ms = members(), its = items();
+    const bill = computeBill(p, ms, its);
+    return shareText({ p, rows: bill.rows, grand: bill.grand, payer: payerOf(p, ms), link: partyLink(), baht });
+  }
+  async function shareOut(text, btn) {
+    if (navigator.share && phone.matches) {
+      try { await navigator.share({ text }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    copy(text, btn || { textContent: "" });
+    toast("คัดลอกข้อความแล้ว วางในแชทกลุ่มได้เลย");
+  }
+  const shareBill = (btn) => shareOut(billText(), btn);
+  function openLastDialog() {
+    const d = $("#lastDlg"); if (!d || d.open || !party()) return;
+    $("#lastPreview").textContent = billText();
+    try { d.showModal(); } catch { d.setAttribute("open", ""); }
   }
 
   // Same rule as the server's toggleShare, applied locally so the tap shows instantly.
@@ -421,6 +674,7 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
     kids.push(h("hr", { class: "dash" }));
     const ul = h("ul", { class: "people" });
     const mine = myMemberId();
+    const flow = usesFlow(p), open = flow && !p.locked; // open = amounts can still change, no paying yet
     let paidCount = 0, others = 0, outstanding = 0;
     for (const r of bill.rows) {
       const isPayer = payer && r.m.id === payer.id;
@@ -428,8 +682,12 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
       const state = isPayer ? "" : r.m.paid ? " paid" : payer ? " owes" : "";
       ul.append(h("li", { class: "person" + state + (r.m.id === mine ? " me" : "") },
         isPayer ? h("span", { "aria-hidden": "true", style: "width:18px" })
-          : h("input", { type: "checkbox", checked: !!r.m.paid, "aria-label": r.m.name + " โอนแล้ว", onchange: (e) => { r.m.paid = e.target.checked; renderDetail(); op("setPaid", { mid: r.m.id, paid: r.m.paid }); } }),
-        h("span", { class: "who" }, r.m.name, h("small", { text: isPayer ? "ออกเงินให้ร้านไปแล้ว" : r.m.paid ? "โอนแล้ว" : payer ? "ต้องโอนให้ " + payer.name : "ส่วนของคนนี้" })),
+          : h("input", { type: "checkbox", checked: !!r.m.paid, disabled: open, title: open ? "กดจ่ายแล้วได้เมื่อบิลล็อก" : null, "aria-label": r.m.name + (flow ? " จ่ายแล้ว" : " โอนแล้ว"), onchange: (e) => setPaid(r.m, e.target.checked) }),
+        h("span", { class: "who" }, r.m.name,
+          h("small", { text: isPayer ? "ออกเงินให้ร้านไปแล้ว" : r.m.paid ? (flow ? "จ่ายแล้ว" : "โอนแล้ว") : open ? "ยอดคร่าวๆ ยังเปลี่ยนได้" : payer ? "ต้องโอนให้ " + payer.name : "ส่วนของคนนี้" }),
+          r.m.paid && r.m.paidDue != null && Math.abs(r.due - r.m.paidDue) > 0.005
+            ? h("span", { class: "paid-diff", text: `ยอดเปลี่ยนจาก ${baht(r.m.paidDue)} เป็น ${baht(r.due)} · ` + (r.due > r.m.paidDue ? "โอนเพิ่ม " + baht(r.due - r.m.paidDue) : "รอรับคืน " + baht(r.m.paidDue - r.due)) })
+            : null),
         h("span", { class: "due num", text: baht(r.due) })));
     }
     kids.push(ul);
@@ -445,7 +703,7 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
         acct && p.bankAcctName ? h("span", { class: "acct-name", text: "ชื่อบัญชี " + p.bankAcctName }) : null,
         !pp && !acct ? h("span", { class: "acct-name", text: "ยังไม่ได้ใส่พร้อมเพย์หรือเลขบัญชี ใส่ได้ในกล่องด้านซ้าย" }) : null));
       const owing = bill.rows.filter((r) => r.m.id !== payer.id && r.due > 0);
-      if (ppPayload(pp, 1) && window.qrcode && owing.length) {
+      if (!open && ppPayload(pp, 1) && window.qrcode && owing.length) {
         if (!owing.some((r) => r.m.id === qrWho)) {
           const pick = owing.find((r) => r.m.id === mine) || owing.find((r) => !r.m.paid) || owing[0];
           qrWho = pick.m.id;
@@ -467,7 +725,9 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
       kids.push(h("div", { class: "progress", text: "เลือกคนออกเงินจ่ายร้าน เพื่อดูว่าใครต้องโอนให้ใคร" }));
     }
     kids.push(h("div", { class: "actions", style: "margin-top:12px;justify-content:center" },
-      h("button", { class: "btn small", type: "button", text: "คัดลอกสรุปไปส่งในแชท", onclick: (e) => copy(summaryText(p, bill, payer), e.target) })));
+      flow
+        ? (open ? null : h("button", { class: "btn small primary", type: "button", text: "ส่งยอดให้เพื่อน", onclick: (e) => shareBill(e.currentTarget) }))
+        : h("button", { class: "btn small", type: "button", text: "คัดลอกสรุปไปส่งในแชท", onclick: (e) => copy(summaryText(p, bill, payer), e.target) })));
     slip.replaceChildren(...kids);
   }
 
@@ -631,15 +891,17 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
 
   // ---------- routing ----------
   function route() {
-    const m = /^#p-([A-Za-z0-9]+)$/.exec(location.hash);
+    const m = /^#p-([A-Za-z0-9]+)(\/o)?$/.exec(location.hash);
     const next = m ? m[1] : null;
+    overview = !!(m && m[2]);
     if (next !== pid) {
-      pid = next; cur = null; newShares.clear(); confirming.key = null; qrWho = null;
+      pid = next; cur = null; newShares.clear(); confirming.key = null; qrWho = null; landed = null; page = 1; noTickWarned = false;
       if (!scanBusy) { scan = null; renderScan(); scanStatus(""); }
       $("#joinName").value = "";
       window.scrollTo(0, 0);
       if (pid) poll();
     }
+    if (overview) window.scrollTo(0, 0);
     renderList(); renderDetail();
   }
 
@@ -685,6 +947,13 @@ import { knownIds, addKnown, pruneKnown } from "./lib/known.js";
   onChange("bAcct", (el) => patchParty({ bankAcct: el.value.trim() }));
   onChange("bAcctName", (el) => patchParty({ bankAcctName: el.value.trim() }));
   window.addEventListener("hashchange", route);
+  document.querySelectorAll("#steps [data-go]").forEach((b) => b.addEventListener("click", () => goStep(Number(b.dataset.go))));
+  $("#helpBtn").onclick = () => { try { $("#helpDlg").showModal(); } catch { $("#helpDlg").setAttribute("open", ""); } };
+  $("#lastClose").onclick = () => $("#lastDlg").close();
+  $("#lastShare").onclick = async (e) => { await shareBill(e.currentTarget); $("#lastDlg").close(); };
+  $("#overviewBtn").onclick = () => { location.hash = "p-" + pid + "/o"; };
+  $("#overviewBack").onclick = () => { location.hash = "p-" + pid; };
+  phone.addEventListener("change", () => renderDetail());
 
   // ---------- boot ----------
   renderList();
