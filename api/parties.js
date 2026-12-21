@@ -1,4 +1,5 @@
 import { clientKey, db, ensure, handle, hit, httpError, isId, newId, str, num } from "./_lib.js";
+import { FLOW_VERSION } from "../lib/flow.js";
 
 // GET returns only the parties the caller already knows (?ids=a,b,c).
 // Real parties are reachable by link only; nobody can browse everyone's parties.
@@ -32,10 +33,11 @@ export default handle(async (req, res) => {
     title, place: str(b.place, 80), when: str(b.when, 20), max: Math.round(num(b.max, 0, 50)), note: "",
     payerId: mid, promptpay: "", service: false, vat: false, round: true, discount: 0,
     bank: "", bankAcct: "", bankAcctName: "", createdAt: Date.now(),
+    v: FLOW_VERSION, hostId: mid, locked: false,
   };
   await s.begin(async (t) => {
     await t`insert into teekhao.parties (id, data) values (${id}, ${t.json(data)})`;
-    await t`insert into teekhao.members (party_id, id, data) values (${id}, ${mid}, ${t.json({ name: nick, joinedAt: Date.now(), paid: false })})`;
+    await t`insert into teekhao.members (party_id, id, data) values (${id}, ${mid}, ${t.json({ name: nick, joinedAt: Date.now(), paid: false, done: false })})`;
   });
   res.status(200).json({ id, memberId: mid });
 });
