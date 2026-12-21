@@ -172,7 +172,7 @@ export default handle(async (req, res) => {
       const st = await stateIn(t, id, data);
       if (shouldLock(data, st.members, st.items)) {
         // Whoever made the last change that completed the bill is "the last person".
-        const by = b.op === "setDone" ? b.mid : b.by;
+        const by = isId(b.by) ? b.by : b.op === "setDone" ? b.mid : "";
         data = { ...data, locked: true, reopened: false, lockedAt: Date.now(), lockedBy: st.members.some((m) => m.id === by) ? by : "" };
       }
     }

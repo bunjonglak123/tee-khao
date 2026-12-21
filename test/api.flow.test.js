@@ -52,6 +52,14 @@ describe.skipIf(!hasDb)("lock flow", () => {
     expect(st.party.lockedBy).toBe(a);
   });
 
+  it("lets the host press done for a friend who never opened the link; the host is then the last person", async () => {
+    await ok({ op: "shareAll", iid: item("น้ำ").id, by: a });
+    await ok({ op: "setDone", mid: a, done: true, by: a });
+    await ok({ op: "setDone", mid: b, done: true, by: a });
+    expect(st.party.locked).toBe(true);
+    expect(st.party.lockedBy).toBe(a);
+  });
+
   it("lets the host remove someone who didn't come, which can complete the bill", async () => {
     await ok({ op: "toggleShare", iid: item("น้ำ").id, mid: a, by: a });
     await ok({ op: "setDone", mid: a, done: true });
