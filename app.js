@@ -703,6 +703,13 @@ import { flowState, hostIdOf, shareText, stepFor, usesFlow } from "./lib/flow.js
         acct && p.bankAcctName ? h("span", { class: "acct-name", text: "ชื่อบัญชี " + p.bankAcctName }) : null,
         !pp && !acct ? h("span", { class: "acct-name", text: "ยังไม่ได้ใส่พร้อมเพย์หรือเลขบัญชี ใส่ได้ในกล่องด้านซ้าย" }) : null));
       const owing = bill.rows.filter((r) => r.m.id !== payer.id && r.due > 0);
+      // When no QR can show yet, say why, so an empty space doesn't read as broken.
+      const qrWhy = !pp ? null
+        : !ppPayload(pp, 1) ? "สร้าง QR ไม่ได้ เลขพร้อมเพย์ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก"
+        : !owing.length ? "ยังไม่มีใครต้องโอน QR จะขึ้นเมื่อมีเพื่อนในตี้และมีเมนูแล้ว"
+        : open ? qrWaitText(p, ms, its)
+        : null;
+      if (qrWhy) kids.push(h("div", { class: "qr-box qr-wait" }, h("small", { text: qrWhy })));
       if (!open && ppPayload(pp, 1) && window.qrcode && owing.length) {
         if (!owing.some((r) => r.m.id === qrWho)) {
           const pick = owing.find((r) => r.m.id === mine) || owing.find((r) => !r.m.paid) || owing[0];
@@ -729,6 +736,12 @@ import { flowState, hostIdOf, shareText, stepFor, usesFlow } from "./lib/flow.js
         ? (open ? null : h("button", { class: "btn small primary", type: "button", text: "ส่งยอดให้เพื่อน", onclick: (e) => shareBill(e.currentTarget) }))
         : h("button", { class: "btn small", type: "button", text: "คัดลอกสรุปไปส่งในแชท", onclick: (e) => copy(summaryText(p, bill, payer), e.target) })));
     slip.replaceChildren(...kids);
+  }
+
+  function qrWaitText(p, ms, its) {
+    const fs = flowState(p, ms, its);
+    const why = fs.waiting.length ? `รออีก ${fs.waiting.length} คนกดเลือกเสร็จ` : fs.unticked.length ? `เหลือ ${fs.unticked.length} จานยังไม่มีใครติ๊ก` : "";
+    return "QR พร้อมเพย์ของแต่ละคนจะขึ้นเมื่อบิลล็อก เพื่อให้ยอดไม่เปลี่ยนหลังโอน" + (why ? " ตอนนี้" + why : "");
   }
 
   function summaryText(p, bill, payer) {

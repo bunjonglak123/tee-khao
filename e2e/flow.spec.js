@@ -21,6 +21,11 @@ test("create a party, add a friend and a dish, lock the bill, mark paid", async 
   // Rough split before the lock: nobody can mark paid yet.
   await expect(row(page, "บี").locator(".due")).toHaveText("฿150");
   await expect(page.getByLabel("บี จ่ายแล้ว")).toBeDisabled();
+  // PromptPay set before the lock: the QR waits for the lock and says so.
+  await page.locator("#bPP").fill("0812345678");
+  await page.locator("#bPP").blur();
+  await expect(page.locator("#slip .qr-wait")).toContainText("QR พร้อมเพย์ของแต่ละคนจะขึ้นเมื่อบิลล็อก");
+  await expect(page.locator("#slip .qr-box img")).toHaveCount(0);
 
   await page.locator("#itemList .pick", { hasText: "ทุกคน" }).click();
   await page.locator("#doneRow button", { hasText: "เลือกเสร็จแล้ว" }).click();
@@ -40,6 +45,8 @@ test("create a party, add a friend and a dish, lock the bill, mark paid", async 
 
   await page.locator("#overviewBack").click();
   await expect(page.locator("#lockBar")).toContainText("บิลล็อกแล้ว");
+  await expect(page.locator("#slip .qr-box img")).toBeVisible();
+  await expect(page.locator("#slip .qr-wait")).toHaveCount(0);
   await page.getByLabel("บี จ่ายแล้ว").check();
   await expect(row(page, "บี")).toContainText("จ่ายแล้ว");
 
